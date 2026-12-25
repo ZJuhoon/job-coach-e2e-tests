@@ -76,3 +76,49 @@ repository.
 Both commits were written for PR #1: `368ea38` (feature) and `e835e1b` (E2E tests).
 This repository is a standalone copy of those diffs for review; the code belongs with the
 upstream ProtoTalent project.
+
+---
+
+## 2026-12-25 review update — `pr1-update/`
+
+A newer snapshot of PR #1 after the review round. Branch head **`1f1d493`**
+(“Protect job coach chats and keep questions recoverable on retry”) — pushed to
+`ZJuhoon/proto-talent` → `feat/job-coach`; PR #1 head updated accordingly.
+
+```
+pr1-update/
+├── PR-1.md               updated PR description (summary + review updates + verification)
+├── job-coach.bundle      git bundle: refs/heads/feat/job-coach at 1f1d493, 167 KB
+└── changed-files/        13 changed files as of this round (for reading the diff without git)
+```
+
+What this round changed (from `PR-1.md`):
+
+- Redact detected contact information from each question and both sides of the recent chat
+  before calling the AI service.
+- Explain what the AI service receives in the coach and the updated consent form; require
+  current consent for existing diagnoses too.
+- Restrict the coach to the diagnosis owner — other users (including admins viewing someone
+  else's diagnosis) get HTTP 404.
+- Preserve the draft on failure; only add a question and answer to history after a successful
+  response, so retrying does not duplicate the question.
+- Keep valid replies even when suggested questions are malformed; retain up to three distinct,
+  non-empty suggestions of at most 180 characters each.
+- Merged main through PR #2 (`1ab903d`), including the interview crash, JSON parsing and nested
+  closing-tag fixes.
+
+Verification reported for this round: `npm test` 61 tests in 9 files passed,
+`npm run typecheck` passed, `npm run test:e2e` passed all 4 Playwright cases on desktop and
+emulated Pixel 7 (local Chromium, SQLite, mock AI provider).
+
+Use the bundle:
+
+```bash
+git clone pr1-update/job-coach.bundle job-coach
+cd job-coach && git checkout feat/job-coach     # commit 1f1d493
+# or, from an existing clone:
+git fetch pr1-update/job-coach.bundle feat/job-coach:feat/job-coach-1f1d493
+```
+
+> The `.patch` files at the repository root are the **first submission** (`368ea38` +
+> `e835e1b`); the bundle in `pr1-update/` is the latest state of the PR.
