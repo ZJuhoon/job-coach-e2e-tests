@@ -1,0 +1,1 @@
+feat: Compare resume snapshots and export an edited draft

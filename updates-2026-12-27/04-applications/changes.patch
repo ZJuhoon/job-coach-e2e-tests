@@ -1,0 +1,287 @@
+diff --git a/app/applications/page.tsx b/app/applications/page.tsx
+new file mode 100644
+index 0000000..08d8242
+--- /dev/null
++++ b/app/applications/page.tsx
+@@ -0,0 +1,161 @@
++import { revalidatePath } from "next/cache";
++import { redirect } from "next/navigation";
++import { z } from "zod";
++import { requireUser } from "@/lib/auth/session";
++import { encrypt, decrypt } from "@/lib/privacy/crypto";
++import { prisma } from "@/lib/db";
++import { PageHeader, Card } from "@/components/ui";
++
++const name = "job_application";
++const stages = ["Saved", "Applied", "Assessment", "Interview", "Offer", "Rejected"] as const;
++const date = z.union([z.literal(""), z.string().date()]);
++const schema = z.object({
++  company: z.string().trim().min(1).max(100),
++  role: z.string().trim().min(1).max(120),
++  stage: z.enum(stages),
++  applied: date,
++  reminder: date,
++  notes: z.string().trim().max(600),
++  interviewed: z.boolean(),
++});
++type Job = z.infer<typeof schema>;
++function today() {
++  return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
++}
++async function save(form: FormData) {
++  "use server";
++  const { id: userId } = await requireUser();
++  const id = String(form.get("id") || "");
++  const result = schema.safeParse({ ...Object.fromEntries(form), interviewed: form.has("interviewed") });
++  if (!result.success) redirect("/applications?invalid=1");
++  const job = result.data;
++  if (job.stage === "Saved") {
++    job.applied = "";
++    job.interviewed = false;
++  } else {
++    if (!job.applied) job.applied = today();
++    if (job.stage === "Interview") job.interviewed = true;
++  }
++  const propsJson = JSON.stringify({
++    stage: job.stage,
++    interviewed: job.interviewed,
++    data: encrypt(JSON.stringify(job)),
++  });
++  if (id) await prisma.event.updateMany({ where: { id, userId, name }, data: { propsJson } });
++  else await prisma.event.create({ data: { name, userId, propsJson } });
++  revalidatePath("/home");
++  revalidatePath("/applications");
++  redirect("/applications");
++}
++async function remove(form: FormData) {
++  "use server";
++  const { id: userId } = await requireUser();
++  await prisma.event.deleteMany({ where: { id: String(form.get("id")), userId, name } });
++  revalidatePath("/home");
++  revalidatePath("/applications");
++}
++function JobForm({ job, id }: { job?: Job; id?: string }) {
++  const field = "block w-full rounded border p-2";
++  return (
++    <form action={save} className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
++      <input type="hidden" name="id" value={id || ""} />
++      <label>
++        Company
++        <input className={field} name="company" required maxLength={100} defaultValue={job?.company} />
++      </label>
++      <label>
++        Job title
++        <input className={field} name="role" required maxLength={120} defaultValue={job?.role} />
++      </label>
++      <label>
++        Stage
++        <select className={field} name="stage" defaultValue={job?.stage}>
++          {stages.map((s) => (
++            <option key={s}>{s}</option>
++          ))}
++        </select>
++      </label>
++      <label>
++        Applied on
++        <input type="date" className={field} max={today()} name="applied" defaultValue={job?.applied} />
++      </label>
++      <label>
++        Remind me on
++        <input type="date" className={field} name="reminder" defaultValue={job?.reminder} />
++      </label>
++      <label className="self-center">
++        <input name="interviewed" type="checkbox" defaultChecked={job?.interviewed} /> Reached interview stage
++      </label>
++      <label className="sm:col-span-2">
++        Notes
++        <textarea className={field} maxLength={600} name="notes" defaultValue={job?.notes} />
++      </label>
++      <button className="rounded-lg bg-brand px-4 py-2 text-white">
++        {id ? "Update application" : "Add application"}
++      </button>
++    </form>
++  );
++}
++export default async function Applications({ searchParams }: { searchParams: Promise<{ invalid?: string }> }) {
++  const { id: userId } = await requireUser();
++  const rows = await prisma.event.findMany({ where: { userId, name }, orderBy: { createdAt: "desc" } });
++  const jobs = rows
++    .map((row) => ({ id: row.id, job: schema.parse(JSON.parse(decrypt(JSON.parse(row.propsJson).data))) }))
++    .sort((a, b) => (a.job.reminder || "z").localeCompare(b.job.reminder || "z"));
++  const applied = jobs.filter((r) => r.job.stage !== "Saved");
++  const interviews = applied.filter((r) => r.job.interviewed);
++  const offers = applied.filter((r) => r.job.stage === "Offer");
++  const pct = (n: number, d: number) => (d ? Math.round((100 * n) / d) + "%" : "—");
++  return (
++    <div className="space-y-4">
++      <PageHeader eyebrow="Private tracker" title="My applications">
++        <p>
++          Reminders appear here in Singapore time. Entries are saved to your account until removed or your account is
++          deleted. No data is sent to AI.
++        </p>
++      </PageHeader>
++      <Card>
++        <p className="font-bold">
++          {applied.length} applied · {interviews.length} interviews · {offers.length} offers
++        </p>
++        <p className="text-sm">
++          Application to interview {pct(interviews.length, applied.length)} · Interview to offer{" "}
++          {pct(offers.filter((r) => r.job.interviewed).length, interviews.length)}
++        </p>
++      </Card>
++      {(await searchParams).invalid && <p role="alert">Check the company, job title and dates.</p>}
++      <Card>
++        <details open={!jobs.length}>
++          <summary className="cursor-pointer font-bold">New opportunity</summary>
++          <p className="text-sm">
++            Saved roles have no application date. After applying, a blank date defaults to today.
++          </p>
++          <JobForm />
++        </details>
++      </Card>
++      {jobs.map(({ job, id }) => (
++        <Card key={id}>
++          <details>
++            <summary className="cursor-pointer break-words font-semibold">
++              {job.company} · {job.role} · {job.stage}
++            </summary>
++            <JobForm job={job} id={id} />
++            <details className="mt-3 text-sm text-red-700">
++              <summary>Remove entry</summary>
++              <form action={remove}>
++                <input type="hidden" name="id" value={id} />
++                <button>Confirm deletion</button>
++              </form>
++            </details>
++          </details>
++          {job.applied && <p className="mt-2 text-xs">Applied {job.applied}</p>}
++          {job.reminder && (
++            <p className="mt-2 rounded bg-amber-50 p-2 text-amber-900">
++              {job.reminder <= today() ? "Follow up now" : "Upcoming"} · {job.reminder}
++            </p>
++          )}
++        </Card>
++      ))}
++    </div>
++  );
++}
+diff --git a/app/home/page.tsx b/app/home/page.tsx
+index 53672c6..6996397 100644
+--- a/app/home/page.tsx
++++ b/app/home/page.tsx
+@@ -19,6 +19,7 @@ export default async function Home() {
+       </PageHeader>
+       <div className="mb-6">
+         <LinkButton href="/onboard">{diagnoses.length ? "Start a new diagnosis" : consent ? "Start your diagnosis" : "Get started"}</LinkButton>
++        <Link className="ml-3 inline-block py-2 font-medium text-brand" href="/applications">Track applications →</Link>
+       </div>
+       {diagnoses.length === 0 ? (
+         <Card><p className="text-slate-600">No diagnoses yet. Upload your resume and a job description to get your readiness score.</p></Card>
+diff --git a/e2e/applications.spec.ts b/e2e/applications.spec.ts
+new file mode 100644
+index 0000000..14ea496
+--- /dev/null
++++ b/e2e/applications.spec.ts
+@@ -0,0 +1,21 @@
++import { test, expect } from "@playwright/test";
++import { openSampleDiagnosis } from "./sample";
++test("add, advance and delete an application", async ({ page }, info) => {
++  await openSampleDiagnosis(page, info.project.name);
++  await page.goto("/applications");
++  await page.getByLabel("Company").fill("Example");
++  await page.getByLabel("Job title").fill("Developer");
++  await page.getByRole("combobox", { name: "Stage" }).selectOption("Applied");
++  await page.getByLabel("Remind me on").fill("2020-01-01");
++  await page.getByText("Add application").click();
++  await expect(page.getByText(/Follow up now/)).toBeVisible();
++  await page.getByText("Example · Developer · Applied").click();
++  await page.getByRole("combobox", { name: "Stage" }).selectOption("Interview");
++  await page.getByText("Update application").click();
++  await expect(page.getByText(/1 applied · 1 interviews/)).toBeVisible();
++  await page.reload();
++  await page.getByText("Example · Developer · Interview").click();
++  await page.getByText("Remove entry").click();
++  await page.getByText("Confirm deletion").click();
++  await expect(page.getByText(/0 applied/)).toBeVisible();
++});
+diff --git a/e2e/full-flow.spec.ts b/e2e/full-flow.spec.ts
+index d3af2ad..3ca2f20 100644
+--- a/e2e/full-flow.spec.ts
++++ b/e2e/full-flow.spec.ts
+@@ -1,34 +1,5 @@
+-import { randomUUID } from "node:crypto";
+-import { test, expect, type Page } from "@playwright/test";
+-
+-async function openSampleDiagnosis(page: Page, projectName: string) {
+-  const email = `e2e-${projectName}-${randomUUID()}@example.com`;
+-  await page.goto("/login");
+-  await page.getByPlaceholder("you@example.com").fill(email);
+-  await page.getByPlaceholder("PILOT2026").fill("PILOT2026");
+-  await page.getByRole("button", { name: "Send magic link" }).click();
+-  await page.getByTestId("magic-link").click();
+-  await expect(page).toHaveURL(/\/home/);
+-
+-  await page.getByRole("link", { name: /get started|start/i }).first().click();
+-  const consent = page.getByTestId("consent-checkbox");
+-  const agree = page.getByRole("button", { name: "I agree, continue" });
+-  // The native checkbox can change before React attaches its consent handler.
+-  await expect(async () => {
+-    await consent.uncheck();
+-    await consent.check();
+-    await expect(agree).toBeEnabled({ timeout: 1_000 });
+-  }).toPass({ timeout: 15_000 });
+-  await agree.click();
+-
+-  await page.getByTestId("fixture-select").selectOption("02-priya-backend.txt");
+-  await page.locator("#role").selectOption("backend_engineer");
+-  await page.getByRole("button", { name: "Fill sample JD" }).click();
+-  await expect(page.locator("#jd")).not.toHaveValue("");
+-  await page.getByRole("button", { name: "Run my diagnosis" }).click();
+-  await expect(page).toHaveURL(/\/diagnosis\//, { timeout: 90_000 });
+-  await expect(page.getByText("Priority gaps")).toBeVisible();
+-}
++import { test, expect } from "@playwright/test";
++import { openSampleDiagnosis } from "./sample";
+ 
+ test("student completes diagnosis, plan, interview and report", async ({ page }, info) => {
+   await openSampleDiagnosis(page, info.project.name);
+diff --git a/e2e/sample.ts b/e2e/sample.ts
+new file mode 100644
+index 0000000..b2dbfc7
+--- /dev/null
++++ b/e2e/sample.ts
+@@ -0,0 +1,34 @@
++import { randomUUID } from "node:crypto";
++import { expect, type Page } from "@playwright/test";
++
++export async function openSampleDiagnosis(page: Page, projectName: string) {
++  const email = `e2e-${projectName}-${randomUUID()}@example.com`;
++  await page.goto("/login");
++  await page.getByPlaceholder("you@example.com").fill(email);
++  await page.getByPlaceholder("PILOT2026").fill("PILOT2026");
++  await page.getByRole("button", { name: "Send magic link" }).click();
++  await page.getByTestId("magic-link").click();
++  await expect(page).toHaveURL(/\/home/);
++
++  await page
++    .getByRole("link", { name: /get started|start/i })
++    .first()
++    .click();
++  const consent = page.getByTestId("consent-checkbox");
++  const agree = page.getByRole("button", { name: "I agree, continue" });
++  // The native checkbox can change before React attaches its consent handler.
++  await expect(async () => {
++    await consent.uncheck();
++    await consent.check();
++    await expect(agree).toBeEnabled({ timeout: 1_000 });
++  }).toPass({ timeout: 15_000 });
++  await agree.click();
++
++  await page.getByTestId("fixture-select").selectOption("02-priya-backend.txt");
++  await page.locator("#role").selectOption("backend_engineer");
++  await page.getByRole("button", { name: "Fill sample JD" }).click();
++  await expect(page.locator("#jd")).not.toHaveValue("");
++  await page.getByRole("button", { name: "Run my diagnosis" }).click();
++  await expect(page).toHaveURL(/\/diagnosis\//, { timeout: 90_000 });
++  await expect(page.getByText("Priority gaps")).toBeVisible();
++}

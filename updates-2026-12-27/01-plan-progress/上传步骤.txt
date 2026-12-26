@@ -1,0 +1,31 @@
+﻿此包只提交 feat/plan-progress。先完整解压，在含 .bundle 的目录操作。source 是供阅读的完整源码，changes.patch 只包含本次差异，按下面的 Git 方法上传时不必再复制或上传这些文件。
+本功能依赖 PR #5。先确认 https://github.com/liwanghuan/proto-talent/pull/5 已显示 Merged，再向 main 发起 PR。
+在此文件夹的地址栏输入 powershell，回车。需要 Git 和 Node.js 24。
+在新目录还原分支
+
+git clone -b feat/plan-progress ./plan-progress.bundle work-plan-progress
+cd work-plan-progress
+git remote set-url origin https://github.com/ZJuhoon/proto-talent.git
+git remote add upstream https://github.com/liwanghuan/proto-talent.git
+git fetch upstream main
+
+本功能起点 6b25b82，如果主分支有更新，建议在首次推送前运行以下命令，把本次功能单独移到最新的 main 上。先确认学长已经合并 PR #5。
+git rebase --onto upstream/main 6b25b82
+如有冲突可以 git rebase --abort 恢复，先不要推送。
+
+本地测试（全新目录中运行，.env 只在本地保留）
+Copy-Item .env.example .env
+npm ci
+npm run setup
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e -- --workers=1 --retries=1
+
+检查后上传自己的分支
+git diff --stat upstream/main...HEAD
+git push -u origin feat/plan-progress
+
+打开 https://github.com/liwanghuan/proto-talent/compare/main...ZJuhoon:proto-talent:feat/plan-progress?expand=1
+确认目标 liwanghuan/main、来源 ZJuhoon/feat/plan-progress，核对 Files changed 只涉及本次功能。复制同目录 PR-title.txt 和 PR-description.md，创建 PR 后等待 Checks 通过。

@@ -1,0 +1,295 @@
+diff --git a/app/home/page.tsx b/app/home/page.tsx
+index 53672c6..1afdba7 100644
+--- a/app/home/page.tsx
++++ b/app/home/page.tsx
+@@ -39,6 +39,7 @@ export default async function Home() {
+                 </div>
+                 <div className="flex flex-wrap gap-2 text-sm">
+                   <Link className="text-brand underline" href={`/diagnosis/${d.id}`}>Diagnosis</Link>
++                  <Link className="text-brand underline" href={`/versions?to=${d.id}`}>Compare versions</Link>
+                   <Link className="text-brand underline" href={`/plan/${d.id}`}>Plan</Link>
+                   <Link className="text-brand underline" href={`/interview/${d.id}`}>Interview</Link>
+                   <Link className="text-brand underline" href={`/report/${d.id}`}>Report</Link>
+diff --git a/app/versions/Editor.tsx b/app/versions/Editor.tsx
+new file mode 100644
+index 0000000..09df039
+--- /dev/null
++++ b/app/versions/Editor.tsx
+@@ -0,0 +1,46 @@
++"use client";
++import { useState } from "react";
++import type { RewriteOutput } from "@/lib/llm/schemas/rewrite";
++export function Editor({ text, suggestions }: { text: string; suggestions: RewriteOutput["suggestions"] }) {
++  const [draft, setDraft] = useState(text);
++  return (
++    <div className="space-y-3">
++      <h2 className="font-semibold">Prepare a revised copy</h2>
++      <p className="text-sm">
++        Check facts and restore your contact details before applying. Changes stay in this tab. Upload the revised
++        document as PDF or DOCX for a new diagnosis.
++      </p>
++      {suggestions.map((s, i) => (
++        <details key={i} className="rounded border p-3">
++          <summary className="cursor-pointer">{s.original}</summary>
++          <p className="my-2 text-sm">{s.rewritten}</p>
++          <p className="text-xs">{s.reason}</p>
++          <button
++            className="text-brand underline disabled:opacity-40"
++            disabled={!draft.includes(s.original)}
++            onClick={() => setDraft(draft.replace(s.original, () => s.rewritten))}
++          >
++            Apply suggestion
++          </button>
++        </details>
++      ))}
++      <textarea
++        className="w-full rounded-lg border p-3 text-sm"
++        aria-label="Revised resume"
++        rows={12}
++        value={draft}
++        onChange={(e) => setDraft(e.target.value)}
++      />
++      <button className="mr-4 text-brand" onClick={() => setDraft(text)}>
++        Reset draft
++      </button>
++      <a
++        download="resume.txt"
++        href={"data:text/plain;charset=utf-8," + encodeURIComponent(draft)}
++        className="rounded-lg bg-brand px-4 py-2 text-white"
++      >
++        Download TXT
++      </a>
++    </div>
++  );
++}
+diff --git a/app/versions/page.tsx b/app/versions/page.tsx
+new file mode 100644
+index 0000000..bac59eb
+--- /dev/null
++++ b/app/versions/page.tsx
+@@ -0,0 +1,108 @@
++import { requireUser } from "@/lib/auth/session";
++import { prisma } from "@/lib/db";
++import { getRole, skillName } from "@/lib/skills/taxonomy";
++import { diagnosisView } from "@/lib/views";
++import { decrypt } from "@/lib/privacy/crypto";
++import { PageHeader, Card, LinkButton } from "@/components/ui";
++import { Editor } from "./Editor";
++import { notFound } from "next/navigation";
++
++export default async function Versions({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
++  const { id: userId } = await requireUser();
++  const { from, to } = await searchParams;
++  const rows = await prisma.diagnosis.findMany({
++    where: { userId },
++    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
++    select: { id: true, createdAt: true, targetJob: { select: { roleKey: true } } },
++  });
++  if (!rows.length) return <LinkButton href="/onboard">Start a diagnosis</LinkButton>;
++  const target = rows.find((r) => r.id === (to || rows[0].id));
++  if (!target) notFound();
++  const base =
++    from ||
++    rows.slice(rows.indexOf(target) + 1).find((r) => r.targetJob.roleKey === target.targetJob.roleKey)?.id ||
++    rows.find((r) => r.id !== target.id)?.id;
++  const versions = await prisma.diagnosis.findMany({
++    where: { userId, id: { in: base ? [target.id, base] : [target.id] } },
++    include: { resume: true, targetJob: true },
++  });
++  const current = versions.find((d) => d.id === target.id);
++  const previous = versions.find((d) => d.id === base);
++  if (!current || (base && !previous)) notFound();
++  const view = diagnosisView(current);
++  const before = previous ? diagnosisView(previous) : null;
++  const comparable =
++    previous &&
++    previous.targetJob.roleKey === current.targetJob.roleKey &&
++    previous.targetJob.jdText === current.targetJob.jdText;
++  const options = rows.map((r, i) => (
++    <option value={r.id} key={r.id}>
++      V{rows.length - i} · {getRole(r.targetJob.roleKey).title} · {r.createdAt.toISOString().slice(0, 10)}
++    </option>
++  ));
++  const delta = current.readinessScore - (previous?.readinessScore ?? 0);
++  return (
++    <div className="space-y-5">
++      <PageHeader title="Resume versions" eyebrow="Each diagnosis saves a snapshot" />
++      <Card>
++        <form className="flex flex-wrap items-end gap-3" action="/versions">
++          {previous && (
++            <label className="min-w-0">
++              Baseline
++              <select name="from" className="block w-full rounded border p-2" defaultValue={base}>
++                {options}
++              </select>
++            </label>
++          )}
++          <label className="min-w-0">
++            Selected
++            <select name="to" className="block w-full rounded border p-2" defaultValue={target.id}>
++              {options}
++            </select>
++          </label>
++          <button className="rounded bg-brand p-2 text-white">Compare</button>
++        </form>
++        {!previous ? (
++          <p className="my-3">Upload another version to see changes.</p>
++        ) : previous.id === current.id ? (
++          <p>Choose two different versions.</p>
++        ) : (
++          <>
++            <h2 className="mt-4 font-bold">
++              Readiness · {previous.readinessScore} → {current.readinessScore}
++            </h2>
++            <p>
++              {comparable
++                ? "Change: " + (delta > 0 ? "+" : "") + delta + " points"
++                : "Different job descriptions or roles. Scores are not directly comparable."}
++            </p>
++            {Array.from(new Set([...before!.skills, ...view.skills].map((s) => s.skillId))).map((id) => {
++              const a = before!.skills.find((s) => s.skillId === id),
++                b = view.skills.find((s) => s.skillId === id);
++              return (
++                <div key={id} className="flex justify-between gap-2 border-b py-2 text-sm">
++                  <span>
++                    {skillName(id)}
++                    {b && b.coverage < 1 ? " · gap" : ""}
++                    {b?.evidenceLevel && !a?.evidenceLevel ? " · new evidence" : ""}
++                  </span>
++                  <span>
++                    {a ? Math.round(a.coverage * 100) + "%" : "—"} → {b ? Math.round(b.coverage * 100) + "%" : "—"}
++                  </span>
++                </div>
++              );
++            })}
++            <details className="mt-3">
++              <summary>Baseline resume</summary>
++              <p className="whitespace-pre-wrap break-words text-sm">{decrypt(previous.resume.rawText)}</p>
++            </details>
++          </>
++        )}
++      </Card>
++      <Card>
++        <Editor key={current.id} text={decrypt(current.resume.rawText)} suggestions={view.rewrite?.suggestions ?? []} />
++      </Card>
++      <LinkButton href="/onboard">Upload a new version</LinkButton>
++    </div>
++  );
++}
+diff --git a/e2e/full-flow.spec.ts b/e2e/full-flow.spec.ts
+index d3af2ad..3ca2f20 100644
+--- a/e2e/full-flow.spec.ts
++++ b/e2e/full-flow.spec.ts
+@@ -1,34 +1,5 @@
+-import { randomUUID } from "node:crypto";
+-import { test, expect, type Page } from "@playwright/test";
+-
+-async function openSampleDiagnosis(page: Page, projectName: string) {
+-  const email = `e2e-${projectName}-${randomUUID()}@example.com`;
+-  await page.goto("/login");
+-  await page.getByPlaceholder("you@example.com").fill(email);
+-  await page.getByPlaceholder("PILOT2026").fill("PILOT2026");
+-  await page.getByRole("button", { name: "Send magic link" }).click();
+-  await page.getByTestId("magic-link").click();
+-  await expect(page).toHaveURL(/\/home/);
+-
+-  await page.getByRole("link", { name: /get started|start/i }).first().click();
+-  const consent = page.getByTestId("consent-checkbox");
+-  const agree = page.getByRole("button", { name: "I agree, continue" });
+-  // The native checkbox can change before React attaches its consent handler.
+-  await expect(async () => {
+-    await consent.uncheck();
+-    await consent.check();
+-    await expect(agree).toBeEnabled({ timeout: 1_000 });
+-  }).toPass({ timeout: 15_000 });
+-  await agree.click();
+-
+-  await page.getByTestId("fixture-select").selectOption("02-priya-backend.txt");
+-  await page.locator("#role").selectOption("backend_engineer");
+-  await page.getByRole("button", { name: "Fill sample JD" }).click();
+-  await expect(page.locator("#jd")).not.toHaveValue("");
+-  await page.getByRole("button", { name: "Run my diagnosis" }).click();
+-  await expect(page).toHaveURL(/\/diagnosis\//, { timeout: 90_000 });
+-  await expect(page.getByText("Priority gaps")).toBeVisible();
+-}
++import { test, expect } from "@playwright/test";
++import { openSampleDiagnosis } from "./sample";
+ 
+ test("student completes diagnosis, plan, interview and report", async ({ page }, info) => {
+   await openSampleDiagnosis(page, info.project.name);
+diff --git a/e2e/resume-versions.spec.ts b/e2e/resume-versions.spec.ts
+new file mode 100644
+index 0000000..7480d64
+--- /dev/null
++++ b/e2e/resume-versions.spec.ts
+@@ -0,0 +1,30 @@
++import { readFileSync } from "node:fs";
++import { test, expect } from "@playwright/test";
++import { openSampleDiagnosis } from "./sample";
++test("a saved version can be edited locally without overwriting the original", async ({ page }, info) => {
++  await openSampleDiagnosis(page, info.project.name);
++  const previous = new URL(page.url()).pathname.split("/").pop();
++  const response = await page.request.post("/api/onboard", {
++    multipart: {
++      roleKey: "backend_engineer",
++      jdText: readFileSync("fixtures/jds/backend_engineer.txt", "utf8").trim(),
++      weeklyHours: "10",
++      fixture: "01-alex-data.txt",
++    },
++  });
++  expect(response.ok()).toBeTruthy();
++  const { diagnosisId } = await response.json();
++  await page.goto("/home");
++  await page.getByText("Compare versions").first().click();
++  await page.waitForURL("**/versions?**");
++  await expect(page.getByText(/Readiness ·/)).toBeVisible({ timeout: 30000 });
++  await expect(page.getByRole("combobox", { name: "Baseline" })).toHaveValue(previous!);
++  await expect(page.getByRole("combobox", { name: "Selected" })).toHaveValue(diagnosisId);
++  const editor = page.getByLabel("Revised resume");
++  await expect(editor).not.toHaveValue("");
++  const original = await editor.inputValue();
++  await editor.fill("Test copy");
++  await page.getByText("Reset draft").click();
++  await expect(editor).toHaveValue(original);
++  await expect(page.getByText("Download TXT")).toHaveAttribute("download", "resume.txt");
++});
+diff --git a/e2e/sample.ts b/e2e/sample.ts
+new file mode 100644
+index 0000000..b2dbfc7
+--- /dev/null
++++ b/e2e/sample.ts
+@@ -0,0 +1,34 @@
++import { randomUUID } from "node:crypto";
++import { expect, type Page } from "@playwright/test";
++
++export async function openSampleDiagnosis(page: Page, projectName: string) {
++  const email = `e2e-${projectName}-${randomUUID()}@example.com`;
++  await page.goto("/login");
++  await page.getByPlaceholder("you@example.com").fill(email);
++  await page.getByPlaceholder("PILOT2026").fill("PILOT2026");
++  await page.getByRole("button", { name: "Send magic link" }).click();
++  await page.getByTestId("magic-link").click();
++  await expect(page).toHaveURL(/\/home/);
++
++  await page
++    .getByRole("link", { name: /get started|start/i })
++    .first()
++    .click();
++  const consent = page.getByTestId("consent-checkbox");
++  const agree = page.getByRole("button", { name: "I agree, continue" });
++  // The native checkbox can change before React attaches its consent handler.
++  await expect(async () => {
++    await consent.uncheck();
++    await consent.check();
++    await expect(agree).toBeEnabled({ timeout: 1_000 });
++  }).toPass({ timeout: 15_000 });
++  await agree.click();
++
++  await page.getByTestId("fixture-select").selectOption("02-priya-backend.txt");
++  await page.locator("#role").selectOption("backend_engineer");
++  await page.getByRole("button", { name: "Fill sample JD" }).click();
++  await expect(page.locator("#jd")).not.toHaveValue("");
++  await page.getByRole("button", { name: "Run my diagnosis" }).click();
++  await expect(page).toHaveURL(/\/diagnosis\//, { timeout: 90_000 });
++  await expect(page.getByText("Priority gaps")).toBeVisible();
++}

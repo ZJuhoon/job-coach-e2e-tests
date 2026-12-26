@@ -1,0 +1,1 @@
+feat: expand job coach context and track daily usage and costs
