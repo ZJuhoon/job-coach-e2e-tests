@@ -1,0 +1,14 @@
+﻿五个独立功能 · 按字母选择文件夹，每次只提交一个分支。起点为 liwanghuan/proto-talent 的 4f26588，未包含之前尚未合并的其他功能。
+每个文件夹都有完整 Git bundle、可阅读的改动文件、英文 PR 标题和正文、PowerShell 操作步骤。不要直接把整个目录上传。整合测试脚本仅供五项均已合并后参考。
+A、C、E 共用同一份每日限额助手，每项单独计数，每人每天 10 次，按 UTC+8 重置。失败请求也计次。合并后其余 PR 会自动排除相同的文件。
+C 求职信使用 DeepSeek V4 Pro 复测了 6 例。单元测试与浏览器回归使用模拟模型。中英文材料需要人工核实。岗位比较采用现有三个岗位的英文关键词词库。提醒仅在站内展示。
+
+A  面试错题本与专项训练  feat/interview-drills  fd5ad57
+
+B  简历关键词匹配与优化  feat/jd-keywords  94eadbc
+
+C  求职材料生成助手  feat/application-writer  407d39a
+
+D  多岗位对比与方向推荐  feat/role-explorer  451971f
+
+E  主动式求职教练  feat/proactive-coach  3bb1048

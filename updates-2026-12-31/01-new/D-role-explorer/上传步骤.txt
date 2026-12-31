@@ -1,0 +1,27 @@
+﻿多岗位对比与方向推荐 · feat/role-explorer
+完整解压后在含有 role-explorer.bundle 的文件夹内，将 powershell 输入地址栏并回车。需要 Git。下面逐行运行，报错就先停止。
+
+git clone -b feat/role-explorer ./role-explorer.bundle work-role-explorer
+cd work-role-explorer
+git remote set-url origin https://github.com/ZJuhoon/proto-talent.git
+git remote add upstream https://github.com/liwanghuan/proto-talent.git
+git fetch upstream main
+git rebase upstream/main
+git diff --stat upstream/main...HEAD
+
+如果有冲突，执行 git rebase --abort，暂停上传。确认只显示该功能的修改后再推送。不要使用强推。
+可选本地复测（Node 24，全新目录）
+Copy-Item .env.example .env
+npm ci
+npm run setup
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e -- --workers=1
+
+推送到自己的 fork
+git push -u origin feat/role-explorer
+
+打开 https://github.com/liwanghuan/proto-talent/compare/main...ZJuhoon:proto-talent:feat/role-explorer?expand=1
+确认目标 liwanghuan/proto-talent 的 main，来源 ZJuhoon/proto-talent 的 feat/role-explorer。使用 PR-title.txt 与 PR-description.md 创建 PR，检查 Files changed 和 Checks。不要上传 .env、bundle 或 changed-files 文件夹。

@@ -160,3 +160,38 @@ verification sentence).
 
 Open PRs for this round: #5, #6, #7. PR #8 (dashboard) was closed and its fork branch
 deleted at the user's request; the bundle here keeps a copy for resubmission.
+
+---
+
+## 2026-12-31 — five new feature branches + interview-privacy package
+
+`updates-2026-12-31/` holds the last two deliveries.
+
+### `01-new/` — five independent features (all based on `4f26588`, the current main)
+
+| Folder | Bundle branch | Head | PR | Status when archived |
+|---|---|---|---|---|
+| `A-interview-drills/` | `feat/interview-drills` | `fd5ad57` | [#10](https://github.com/liwanghuan/proto-talent/pull/10) | Open — 2/2 checks pass |
+| `B-jd-keywords/` | `feat/jd-keywords` | `94eadbc` | [#11](https://github.com/liwanghuan/proto-talent/pull/11) | Open — 2/2 checks pass |
+| `C-application-writer/` | `feat/application-writer` | `407d39a` | [#12](https://github.com/liwanghuan/proto-talent/pull/12) | Open — 2/2 checks pass |
+| `D-role-explorer/` | `feat/role-explorer` | `451971f` | [#13](https://github.com/liwanghuan/proto-talent/pull/13) | Open — 2/2 checks pass |
+| `E-proactive-coach/` | `feat/proactive-coach` | `3bb1048` | [#14](https://github.com/liwanghuan/proto-talent/pull/14) | Open — 2/2 checks pass |
+
+Each folder is the original package: git bundle, `changed-files/`, `PR-title.txt`,
+`PR-description.md` and the Chinese `上传步骤.txt`. Also present: `先看这里.txt` and
+`combined.spec.ts` (integration test to consult once all five are merged).
+
+### `interview-privacy/` — PR #9 package (2026-12-29)
+
+`fix/interview-privacy` @ `627ec2f` → [#9](https://github.com/liwanghuan/proto-talent/pull/9)
+(open, checks pass), based on `4f26588`. Contains the bundle, `interview-privacy.patch`,
+`PR-title.txt`, `PR-description.md`, `上传步骤.txt` and `changed-files/` (4 files:
+`InterviewChat.tsx`, `service.ts`, `interviewPrivacy.test.ts`, `full-flow.spec.ts`).
+
+`先读我.txt` from the all-branches zip is kept at the top of this folder. The zip's
+`02-earlier/` (the seven earlier packages) is not duplicated here — those bundles already
+live in `updates-2026-12-27/` and `pr1-update/`; PRs #5, #6, #7, #9 are open, #8 closed,
+and `feat/plan-progress` / `feat/coach-memory` wait for #5.
+
+No PRs were re-submitted for the earlier seven packages: their existing PRs/branches were
+checked first.

@@ -1,0 +1,31 @@
+﻿独立修复 · fix/interview-privacy · 627ec2f · 基于 main 4f26588
+完整解压，在能看到 interview-privacy.bundle 的目录中，在地址栏输入 powershell 并按回车。需要 Git。
+下面逐行运行，任何一行出错都先停止，不要强推。
+
+git clone -b fix/interview-privacy ./interview-privacy.bundle proto-interview
+cd proto-interview
+git remote set-url origin https://github.com/ZJuhoon/proto-talent.git
+git remote add upstream https://github.com/liwanghuan/proto-talent.git
+git fetch upstream main
+git rebase upstream/main
+git diff --stat upstream/main...HEAD
+
+正常只有 4 个文件，涉及 InterviewChat.tsx、service.ts、interviewPrivacy.test.ts 和 full-flow.spec.ts。
+如 rebase 出现冲突，运行 git rebase --abort 恢复后暂停。若没有差异，请先检查是否已被合并。
+可选复测（新目录、Node 24）
+Copy-Item .env.example .env
+npm ci
+npm run setup
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e -- --workers=1
+
+推送到自己的 fork
+git push -u origin fix/interview-privacy
+
+打开 https://github.com/liwanghuan/proto-talent/compare/main...ZJuhoon:proto-talent:fix/interview-privacy?expand=1
+目标选 liwanghuan/proto-talent 的 main，来源选 ZJuhoon/proto-talent 的 fix/interview-privacy。
+标题复制 PR-title.txt，正文复制 PR-description.md。核对差异后点 Create pull request，等待 Checks。
+无需上传 ZIP、bundle、patch 或 changed-files 文件夹。不要提交 .env。
